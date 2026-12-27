@@ -29,11 +29,11 @@ describe("validateIPPattern", () => {
     }
   });
 
-  it("accepts zero-padded IPv4 octets (ip-address normalizes them)", () => {
-    // Documenting current behavior: "01.2.3.4" parses as 1.2.3.4 rather than
-    // being rejected as ambiguous octal-looking input.
-    expect(validateIPPattern("01.2.3.4")).toEqual({ valid: true });
-    expect(validateIPPattern("192.168.001.1")).toEqual({ valid: true });
+  it("rejects zero-padded IPv4 octets", () => {
+    // Resolvers read "010" as octal 8, a decimal parser as 10: the same text names
+    // two addresses, so ip-address refuses it (GHSA-mwp4-54f8-5fhr).
+    expect(validateIPPattern("01.2.3.4").valid).toBe(false);
+    expect(validateIPPattern("192.168.001.1").valid).toBe(false);
   });
 
   it("accepts CIDR notation for IPv4 and IPv6", () => {
