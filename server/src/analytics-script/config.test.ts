@@ -151,6 +151,113 @@ describe("parseScriptConfig", () => {
     expect(config?.featureFlags).toEqual({});
   });
 
+  it("should not store a visitor ID when the site has no feature flags", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+
+    (global.fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ featureFlagsEnabled: false }),
+    });
+
+    const config = await parseScriptConfig(mockScriptTag);
+
+    expect(config?.visitorId).toEqual(expect.any(String));
+    expect(localStorage.getItem("rybbit-visitor-id")).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("should remove a visitor ID left by an earlier version when the site has no feature flags", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+    localStorage.setItem("rybbit-visitor-id", "legacy");
+    localStorage.setItem("rybbit-user-id", "user-1");
+
+    (global.fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ featureFlagsEnabled: false }),
+    });
+
+    await parseScriptConfig(mockScriptTag);
+
+    expect(localStorage.getItem("rybbit-visitor-id")).toBeNull();
+    expect(localStorage.getItem("rybbit-user-id")).toBe("user-1");
+  });
+
+  it("should remove the leftover visitor ID under the script's own namespace only", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+    mockScriptTag.setAttribute("data-namespace", "acme");
+    localStorage.setItem("acme-visitor-id", "legacy");
+    localStorage.setItem("rybbit-visitor-id", "other-namespace");
+
+    (global.fetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ featureFlagsEnabled: false }),
+    });
+
+    await parseScriptConfig(mockScriptTag);
+
+    expect(localStorage.getItem("acme-visitor-id")).toBeNull();
+    expect(localStorage.getItem("rybbit-visitor-id")).toBe("other-namespace");
+  });
+
+  it("should keep a stored visitor ID when the tracking config request is refused", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+    localStorage.setItem("rybbit-visitor-id", "bucketed");
+
+    (global.fetch as any).mockResolvedValueOnce({ ok: false, status: 500 });
+
+    await parseScriptConfig(mockScriptTag);
+
+    expect(localStorage.getItem("rybbit-visitor-id")).toBe("bucketed");
+  });
+
+  it("should keep a stored visitor ID when the tracking config cannot be fetched", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+    localStorage.setItem("rybbit-visitor-id", "bucketed");
+
+    (global.fetch as any).mockRejectedValueOnce(new Error("Network error"));
+
+    await parseScriptConfig(mockScriptTag);
+
+    expect(localStorage.getItem("rybbit-visitor-id")).toBe("bucketed");
+  });
+
+  it("should not store a visitor ID when the tracking config cannot be fetched", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+
+    (global.fetch as any).mockRejectedValueOnce(new Error("Network error"));
+
+    await parseScriptConfig(mockScriptTag);
+
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("should store and reuse the visitor ID only when feature flags are enabled", async () => {
+    mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
+    mockScriptTag.setAttribute("data-site-id", "123");
+
+    const flagsEnabled = () => ({ ok: true, json: async () => ({ featureFlagsEnabled: true }) });
+    const noFlags = () => ({ ok: true, json: async () => ({ flags: {} }) });
+    (global.fetch as any)
+      .mockResolvedValueOnce(flagsEnabled())
+      .mockResolvedValueOnce(noFlags())
+      .mockResolvedValueOnce(flagsEnabled())
+      .mockResolvedValueOnce(noFlags());
+
+    const first = await parseScriptConfig(mockScriptTag);
+    const second = await parseScriptConfig(mockScriptTag);
+
+    expect(localStorage.getItem("rybbit-visitor-id")).toBe(first?.visitorId);
+    expect(second?.visitorId).toBe(first?.visitorId);
+    const evaluateBody = JSON.parse((global.fetch as any).mock.calls[1][1].body);
+    expect(evaluateBody.anonymousId).toBe(first?.visitorId);
+  });
+
   it("should use defaults when API call fails", async () => {
     mockScriptTag.setAttribute("src", "https://analytics.example.com/script.js");
     mockScriptTag.setAttribute("data-site-id", "123");

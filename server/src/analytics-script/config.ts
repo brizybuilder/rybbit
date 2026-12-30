@@ -137,7 +137,9 @@ export async function parseScriptConfig(scriptTag: HTMLScriptElement): Promise<S
   }
 
   const namespace = scriptTag.getAttribute("data-namespace") || "rybbit";
-  const visitorId = getOrCreateVisitorId(namespace);
+  // In-memory until the site is known to use feature flags, so plain analytics
+  // installs never write to localStorage (which would require consent in the EU).
+  const visitorId = createVisitorId();
 
   // These can be overridden via data attributes for testing/debugging
   const skipPatterns = parseJsonSafely<string[]>(scriptTag.getAttribute("data-skip-patterns"), []);
@@ -260,6 +262,15 @@ export async function parseScriptConfig(scriptTag: HTMLScriptElement): Promise<S
         trackFormInteractions: apiConfig.trackFormInteractions ?? defaultConfig.trackFormInteractions,
         featureFlagsEnabled: apiConfig.featureFlagsEnabled === true,
       };
+
+      if (!resolvedConfig.featureFlagsEnabled) {
+        // Earlier versions stored the ID on every site; drop that leftover.
+        // Only once the site is known to have no flags: a failed config
+        // request must not reset the bucket of a visitor on a site that has them.
+        try {
+          localStorage.removeItem(`${namespace}-visitor-id`);
+        } catch {}
+      }
     } else {
       // If API call fails, log warning and use defaults
       console.warn("Failed to fetch tracking config from API, using defaults");
@@ -270,7 +281,9 @@ export async function parseScriptConfig(scriptTag: HTMLScriptElement): Promise<S
   }
 
   if (resolvedConfig.featureFlagsEnabled) {
-    const result = await fetchFeatureFlags(analyticsHost, siteId, namespace, visitorId);
+    // Percentage rollouts bucket on this ID, so persist it across page loads.
+    resolvedConfig.visitorId = getOrCreateVisitorId(namespace);
+    const result = await fetchFeatureFlags(analyticsHost, siteId, namespace, resolvedConfig.visitorId);
     resolvedConfig.featureFlagsEnabled = result.enabled;
     resolvedConfig.featureFlags = result.flags;
   }

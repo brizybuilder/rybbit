@@ -166,7 +166,7 @@
       return null;
     }
     const namespace = scriptTag.getAttribute("data-namespace") || "rybbit";
-    const visitorId = getOrCreateVisitorId(namespace);
+    const visitorId = createVisitorId();
     const skipPatterns = parseJsonSafely(scriptTag.getAttribute("data-skip-patterns"), []);
     const maskPatterns = parseJsonSafely(scriptTag.getAttribute("data-mask-patterns"), []);
     const sessionReplayMaskTextSelectors = parseJsonSafely(
@@ -257,6 +257,12 @@
           trackFormInteractions: apiConfig.trackFormInteractions ?? defaultConfig.trackFormInteractions,
           featureFlagsEnabled: apiConfig.featureFlagsEnabled === true
         };
+        if (!resolvedConfig.featureFlagsEnabled) {
+          try {
+            localStorage.removeItem(`${namespace}-visitor-id`);
+          } catch {
+          }
+        }
       } else {
         console.warn("Failed to fetch tracking config from API, using defaults");
       }
@@ -264,7 +270,8 @@
       console.warn("Error fetching tracking config:", error);
     }
     if (resolvedConfig.featureFlagsEnabled) {
-      const result = await fetchFeatureFlags(analyticsHost, siteId, namespace, visitorId);
+      resolvedConfig.visitorId = getOrCreateVisitorId(namespace);
+      const result = await fetchFeatureFlags(analyticsHost, siteId, namespace, resolvedConfig.visitorId);
       resolvedConfig.featureFlagsEnabled = result.enabled;
       resolvedConfig.featureFlags = result.flags;
     }
